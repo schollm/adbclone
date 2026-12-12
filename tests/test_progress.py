@@ -144,6 +144,42 @@ def test_rich_progress_notice_shown_in_live_display():
     assert "Stopping: waiting" in out.getvalue()
 
 
+def test_rich_progress_speed_uses_only_last_ten_batches():
+    out = io.StringIO()
+    now = [0.0]
+    progress = RichProgress(
+        Console(file=out, force_terminal=False, width=500), clock=lambda: now[0]
+    )
+    mb = 1024**2
+    progress.start(20, 20 * mb, 1)
+    # Ten slow batches (1 MB/s), then ten fast ones (10 MB/s).
+    for _ in range(10):
+        now[0] += 1.0
+        progress.batch_finished(0, ["/a"], mb)
+    for _ in range(10):
+        now[0] += 0.1
+        progress.batch_finished(0, ["/a"], mb)
+    assert "10.0 MB/s" in out.getvalue().splitlines()[-1]
+
+
+def test_rich_progress_remaining_follows_recent_speed():
+    out = io.StringIO()
+    now = [0.0]
+    progress = RichProgress(
+        Console(file=out, force_terminal=False, width=500), clock=lambda: now[0]
+    )
+    mb = 1024**2
+    progress.start(30, 30 * mb, 1)
+    for _ in range(10):
+        now[0] += 1.0
+        progress.batch_finished(0, ["/a"], mb)
+    for _ in range(10):
+        now[0] += 0.1
+        progress.batch_finished(0, ["/a"], mb)
+    # 10 MB left at 10 MB/s recent speed -> 1 s (a whole-run average would say 5 s).
+    assert "remaining 0:01" in out.getvalue().splitlines()[-1]
+
+
 def test_rich_progress_terminal_shows_stream_lines_and_total():
     out = io.StringIO()
     progress = RichProgress(Console(file=out, force_terminal=True, width=100))

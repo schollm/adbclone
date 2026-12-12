@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from rich.console import Console, Group
 from rich.live import Live
 from rich.text import Text
+
+SPEED_WINDOW = 10
 
 _UNITS = ("B", "KB", "MB", "GB", "TB")
 
@@ -87,6 +90,8 @@ class RichProgress:
         self._console = console or Console()
         self._clock = clock
         self._started_at = 0.0
+        # (time, size) per finished batch; the first entry is the start baseline.
+        self._finishes: deque[tuple[float, int]] = deque(maxlen=SPEED_WINDOW + 1)
         self._live: Live | None = None
         self._lines: list[str] = []
         self._total_files = 0
@@ -104,6 +109,8 @@ class RichProgress:
 
     def start(self, total_files: int, total_bytes: int, streams: int) -> None:
         self._started_at = self._clock()
+        self._finishes.clear()
+        self._finishes.append((self._started_at, 0))
         self._total_files = total_files
         self._total_bytes = total_bytes
         self._lines = [describe_batch([])] * streams
@@ -120,6 +127,7 @@ class RichProgress:
     def batch_finished(self, stream: int, remotes: Sequence[str], size: int) -> None:
         self._done_files += len(remotes)
         self._done_bytes += size
+        self._finishes.append((self._clock(), size))
         self._lines[stream] = describe_batch([])
         if self._live is None:
             self._console.print(self._total_line())
@@ -150,23 +158,29 @@ class RichProgress:
         return max(self._clock() - self._started_at, 0.0)
 
     def _remaining(self) -> float | None:
-        """Estimate the time left from bytes, or files when no sizes are known."""
-        elapsed = self._elapsed()
+        """Estimate the time left from the recent speed (bytes), or files if no sizes."""
         if self._total_files and self._done_files >= self._total_files:
             return 0.0
         if self._total_bytes:
-            done, total = self._done_bytes, self._total_bytes
-        else:
-            done, total = self._done_files, self._total_files
-        if done <= 0 or elapsed <= 0:
+            speed = self._speed() * 1024**2
+            if speed <= 0:
+                return None
+            return (self._total_bytes - self._done_bytes) / speed
+        if self._done_files <= 0 or self._elapsed() <= 0:
             return None
-        return elapsed * (total - done) / done
+        return (
+            self._elapsed() * (self._total_files - self._done_files) / self._done_files
+        )
 
     def _speed(self) -> float:
-        elapsed = self._elapsed()
-        if elapsed <= 0:
+        """Average speed over the last SPEED_WINDOW finished batches."""
+        if len(self._finishes) < 2:
             return 0.0
-        return self._done_bytes / elapsed / 1024**2
+        span = self._finishes[-1][0] - self._finishes[0][0]
+        if span <= 0:
+            return 0.0
+        copied = sum(size for _, size in list(self._finishes)[1:])
+        return copied / span / 1024**2
 
     def _render(self) -> Group:
         lines = [
