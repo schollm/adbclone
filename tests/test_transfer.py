@@ -6,7 +6,66 @@ import pytest
 
 from adbclone.core import FileDetail, FileType, files_to_copy
 from adbclone.io import Adb
-from adbclone.transfer import copy_files
+from adbclone.transfer import Interrupted, copy_files
+
+
+def test_stop_lets_running_batch_finish_and_skips_the_rest(adb: Adb, tmp_path: Path):
+    copied = []
+
+    async def run():
+        stop = asyncio.Event()
+
+        async def copy(sources, target):
+            stop.set()
+            await asyncio.sleep(0.05)
+            copied.extend(sources)
+
+        adb.copy = copy
+        await copy_files(
+            adb,
+            "/s",
+            tmp_path,
+            [fd(f"d{i}/f") for i in range(4)],
+            streams=1,
+            stop=stop,
+            grace=5,
+        )
+
+    with pytest.raises(Interrupted):
+        asyncio.run(run())
+    assert copied == ["/s/d0/f"]
+
+
+def test_stop_cancels_batch_after_grace_period(adb: Adb, tmp_path: Path):
+    cancelled = []
+
+    async def run():
+        stop = asyncio.Event()
+
+        async def copy(sources, target):
+            stop.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.append(sources)
+                raise
+
+        adb.copy = copy
+        await copy_files(
+            adb, "/s", tmp_path, [fd("a"), fd("d/b")], streams=1, stop=stop, grace=0.1
+        )
+
+    with pytest.raises(Interrupted, match="did not finish"):
+        asyncio.run(run())
+    assert len(cancelled) == 1
+
+
+def test_stop_not_set_completes_normally(adb: Adb, tmp_path: Path):
+    async def copy(sources, target):
+        pass
+
+    adb.copy = copy
+    asyncio.run(copy_files(adb, "/s", tmp_path, [fd("a")], stop=asyncio.Event()))
 
 
 def fd(

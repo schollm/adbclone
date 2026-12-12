@@ -56,6 +56,9 @@ class Recorder:
     def close(self):
         self.events.append(("close",))
 
+    def notice(self, message):
+        self.events.append(("notice", message))
+
 
 def test_copy_files_reports_progress(adb, monkeypatch, tmp_path):
     async def copy(source, target):
@@ -130,6 +133,15 @@ def test_format_duration():
     assert format_duration(None) == "--:--"
     assert format_duration(75) == "1:15"
     assert format_duration(3725) == "1:02:05"
+
+
+def test_rich_progress_notice_shown_in_live_display():
+    out = io.StringIO()
+    progress = RichProgress(Console(file=out, force_terminal=True, width=100))
+    progress.start(1, 10, 1)
+    progress.notice("Stopping: waiting")
+    progress.close()
+    assert "Stopping: waiting" in out.getvalue()
 
 
 def test_rich_progress_terminal_shows_stream_lines_and_total():

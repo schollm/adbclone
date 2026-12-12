@@ -1,10 +1,18 @@
 import asyncio
 import subprocess
+import sys
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path, PurePath
-from typing import Protocol
+from typing import Any, Protocol
 
 from adbclone.core import FileDetail, FileType
+
+
+def _own_process_group() -> dict[str, Any]:
+    """Keep a child from receiving the terminal's Ctrl+C so it can finish cleanly."""
+    if sys.platform == "win32":
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
 
 
 class AdbT(Protocol):
@@ -32,7 +40,10 @@ class Adb:
         command = [*self.adb, "pull", "-a", *sources, str(target)]
         target.mkdir(parents=True, exist_ok=True)
         process = await asyncio.create_subprocess_exec(
-            *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            *command,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            **_own_process_group(),
         )
         try:
             stdout, stderr = await process.communicate()

@@ -8,7 +8,14 @@ from adbclone.io import AdbT, local_files_for
 from adbclone.progress import NullProgress, Progress
 
 
-async def copy(adb: AdbT, source: str, target: Path, progress: Progress | None = None):
+async def copy(
+    adb: AdbT,
+    source: str,
+    target: Path,
+    progress: Progress | None = None,
+    stop: asyncio.Event | None = None,
+    grace: float = 15.0,
+):
     """Copy all files from a source to a target, preserving timestamps and modes."""
     if not source:
         raise ValueError("source must not be empty")
@@ -21,7 +28,9 @@ async def copy(adb: AdbT, source: str, target: Path, progress: Progress | None =
     print(
         f"Will copy {len(files)} files out of {len(source_files)} from {source} to {target}"
     )
-    await copy_files(adb, source, target, files, progress=progress)
+    await copy_files(
+        adb, source, target, files, progress=progress, stop=stop, grace=grace
+    )
 
 
 async def copy_files(
@@ -34,8 +43,17 @@ async def copy_files(
     max_files: int = 100,
     max_chars: int = 30_000,
     progress: Progress | None = None,
+    stop: asyncio.Event | None = None,
+    grace: float = 15.0,
 ) -> None:
-    """Copy relative file names from an adb directory using bounded parallelism."""
+    """Copy relative file names from an adb directory using bounded parallelism.
+
+    When ``stop`` is set, no new batches start and running ones get ``grace``
+    seconds to finish before being cancelled. ``Interrupted`` is raised if any
+    batch was left uncopied.
+    """
+    stop = stop or asyncio.Event()
+    finished: list[Batch] = []
     if streams < 1:
         raise ValueError("streams must be at least 1")
     if not source:
@@ -76,16 +94,40 @@ async def copy_files(
 
     async def worker(stream: int) -> None:
         for _, batch in pending:
+            if stop.is_set():
+                return
             progress.batch_started(stream, batch.remotes)
             await adb.copy(batch.remotes, batch.directory)
             progress.batch_finished(stream, batch.remotes, batch.size)
+            finished.append(batch)
+
+    async def start_grace_period(timeout: asyncio.Timeout) -> None:
+        await stop.wait()
+        progress.notice(
+            f"Stopping: waiting up to {grace:.0f}s for running transfers "
+            "(Ctrl+C again to abort)"
+        )
+        timeout.reschedule(asyncio.get_running_loop().time() + grace)
 
     try:
-        async with asyncio.TaskGroup() as group:
-            for stream in range(workers):
-                group.create_task(worker(stream))
+        async with asyncio.timeout(None) as timeout:
+            watcher = asyncio.create_task(start_grace_period(timeout))
+            try:
+                async with asyncio.TaskGroup() as group:
+                    for stream in range(workers):
+                        group.create_task(worker(stream))
+            finally:
+                watcher.cancel()
+    except TimeoutError:
+        raise Interrupted("running adb pull did not finish in time") from None
     finally:
         progress.close()
+    if len(finished) < len(batches):
+        raise Interrupted("stopped before all files were copied")
+
+
+class Interrupted(Exception):
+    """The transfer was stopped before all files were copied."""
 
 
 @dataclass(frozen=True)

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from adbclone.core import FileDetail, FileType
-from adbclone.io import Adb, local_files, local_files_for
+from adbclone.io import Adb, _own_process_group, local_files, local_files_for
 
 
 def test_adb_files(monkeypatch):
@@ -180,7 +180,11 @@ def test_copy_adb_files(monkeypatch, tmp_path, returncode):
     assert calls == [
         (
             ("adb", "pull", "-a", *sources, str(target)),
-            {"stdout": asyncio.subprocess.PIPE, "stderr": asyncio.subprocess.PIPE},
+            {
+                "stdout": asyncio.subprocess.PIPE,
+                "stderr": asyncio.subprocess.PIPE,
+                **_own_process_group(),
+            },
         )
     ]
 

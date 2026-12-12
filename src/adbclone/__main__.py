@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 import asyncio
+import signal
 import sys
 from argparse import ArgumentParser
 from pathlib import Path
 
 from adbclone.io import Adb
 from adbclone.progress import RichProgress
-from adbclone.transfer import copy
+from adbclone.transfer import Interrupted, copy
+
+GRACE_SECONDS = 15.0
 
 
 def main() -> None:
@@ -55,10 +58,36 @@ def main() -> None:
 
     adb = Adb(device=selection)
     try:
-        asyncio.run(copy(adb, args.source, args.target, RichProgress()))
+        asyncio.run(_run(adb, args.source, args.target))
+    except Interrupted as e:
+        print(f"Interrupted: {e}")
+        sys.exit(130)
+    except asyncio.CancelledError:
+        print("Interrupted")
+        sys.exit(130)
     except Exception as e:
         print(f"Error: {e}")
         sys.exit(1)
+
+
+async def _run(adb: Adb, source: str, target: Path) -> None:
+    """Run the copy; the first Ctrl+C stops gracefully, the second cancels."""
+    loop = asyncio.get_running_loop()
+    stop = asyncio.Event()
+    main_task = asyncio.current_task()
+
+    def on_sigint(signum: int, frame: object) -> None:
+        if stop.is_set():
+            if main_task is not None:
+                loop.call_soon_threadsafe(main_task.cancel)
+            return
+        loop.call_soon_threadsafe(stop.set)
+
+    previous = signal.signal(signal.SIGINT, on_sigint)
+    try:
+        await copy(adb, source, target, RichProgress(), stop, GRACE_SECONDS)
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 if __name__ == "__main__":

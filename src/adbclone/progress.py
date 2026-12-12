@@ -54,9 +54,14 @@ class Progress(Protocol):
 
     def close(self) -> None: ...
 
+    def notice(self, message: str) -> None: ...
+
 
 class NullProgress:
     """Progress implementation that reports nothing."""
+
+    def notice(self, message: str) -> None:
+        pass
 
     def start(self, total_files: int, total_bytes: int, streams: int) -> None:
         pass
@@ -88,6 +93,14 @@ class RichProgress:
         self._total_bytes = 0
         self._done_files = 0
         self._done_bytes = 0
+        self._notice = ""
+
+    def notice(self, message: str) -> None:
+        self._notice = message
+        if self._live is None:
+            self._console.print(message)
+        else:
+            self._refresh()
 
     def start(self, total_files: int, total_bytes: int, streams: int) -> None:
         self._started_at = self._clock()
@@ -161,4 +174,6 @@ class RichProgress:
             for index, line in enumerate(self._lines)
         ]
         lines.append(Text(self._total_line(), style="bold", no_wrap=True))
+        if self._notice:
+            lines.append(Text(self._notice, style="bold yellow", no_wrap=True))
         return Group(*lines)
