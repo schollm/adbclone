@@ -1,0 +1,38 @@
+[project]
+name = "adbclone"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = [
+    "poethepoet>=0.49.0",
+    "rich>=15.0.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.3,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.7",
+    "ty>=1.4.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
+[tool.poe.tasks]
+format = { sequence = [{ cmd = "ruff format" }, { cmd = "ruff check --fix" }] }
+type = "ty check"
+test = "pytest tests/"
+tests = ["format", "type", "test"]
+
+[tool.uv]
+
+[tool.uv.build-backend]
+module-name = "adbclone"
+module-root = "src"
+namespace = true
