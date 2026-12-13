@@ -1,0 +1,77 @@
+name: Testing
+
+on:
+  workflow_call:
+
+jobs:
+  lint-typing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: 'Type check'
+        run: uv run poe type
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: check-dependencies
+        uses: schollm/check-dependencies@v2
+        with:
+          file-names: |
+            src/adbclone/
+          include-dev: "false"
+          verbose: "true"
+      - uses: astral-sh/ruff-action@v3
+        with:
+          src: "src"
+          args: "check"
+      - name: 'Ruff format check'
+        run: ruff format --check
+      - name: 'Ruff check'
+        run: ruff check
+  test:
+    name: Test Python 🐍 application
+    strategy:
+      matrix:
+        os: ['ubuntu-latest', 'macos-latest', 'windows-latest']
+        python-version: ["3.14"]
+        # Add all python versions for ubuntu.
+        include:
+          - os: "ubuntu-latest"
+            python-version: "3.11"
+          - os: "ubuntu-latest"
+            python-version: "3.12"
+          - os: "ubuntu-latest"
+            python-version: "3.13"
+          - os: "ubuntu-latest"
+            python-version: "3.14"
+            coverage: true
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Install dependencies
+        run: uv sync
+      - name: Run pytest
+        run: |
+          echo ${{ github.ref }}
+          uv run --python ${{ matrix.python-version }} pytest
+      - name: Code Coverage Summary Report
+        if: matrix.coverage==true
+        uses: irongut/CodeCoverageSummary@v1.3.0
+        with:
+          filename: '.out/coverage*.xml'
+          badge: true
+          format: 'markdown'
+          output: 'both'
+          thresholds: '75 98'
+      - name: Write to Job Summary
+        if: matrix.coverage==true
+        run: cat code-coverage-results.md >> $GITHUB_STEP_SUMMARY
