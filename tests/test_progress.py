@@ -5,7 +5,7 @@ import pytest
 from rich.console import Console
 
 from adbclone.core import FileDetail, FileType
-from adbclone.io import Adb, AdbT
+from adbclone.io import AdbT
 from adbclone.progress import (
     RichProgress,
     describe_batch,
@@ -77,7 +77,7 @@ def test_copy_files_reports_progress(adb: AdbT, monkeypatch, tmp_path):
     assert len([e for e in recorder.events if e[0] == "started"]) == len(finished)
 
 
-def test_progress_closes_on_failure(adb: Adb, monkeypatch, tmp_path):
+def test_progress_closes_on_failure(adb: AdbT, monkeypatch, tmp_path):
     async def copy(sources, target):
         del sources, target
         raise RuntimeError("boom")

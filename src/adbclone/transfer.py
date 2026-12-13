@@ -51,7 +51,6 @@ async def copy_files(
     if streams < 1:
         raise ValueError("streams must be at least 1")
     resolved_target = target.resolve()
-    prefix = adb.cwd
 
     # Validate every name before touching the filesystem or the device.
     directories: list[Path] = []

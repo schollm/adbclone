@@ -17,6 +17,7 @@ from adbclone.transfer import Interrupted, copy
 GRACE_SECONDS = 15.0
 logger = getLogger("adbclone")
 
+
 def main() -> None:
     """Main entry point for the adbclone command line tool."""
     parser = ArgumentParser(
@@ -66,10 +67,10 @@ def main() -> None:
     except asyncio.CancelledError:
         print("Interrupted")
         sys.exit(130)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logger.exception("Error during copy")
         print(f"Error: {e}")
-        
+
         sys.exit(1)
 
 

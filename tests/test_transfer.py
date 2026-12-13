@@ -5,11 +5,11 @@ from pathlib import Path
 import pytest
 
 from adbclone.core import FileDetail, FileType, files_to_copy
-from adbclone.io import Adb
+from adbclone.io import AdbT
 from adbclone.transfer import Interrupted, copy_files
 
 
-def test_stop_lets_running_batch_finish_and_skips_the_rest(adb: Adb, tmp_path: Path):
+def test_stop_lets_running_batch_finish_and_skips_the_rest(adb: AdbT, tmp_path: Path):
     copied = []
 
     async def run():
@@ -32,10 +32,10 @@ def test_stop_lets_running_batch_finish_and_skips_the_rest(adb: Adb, tmp_path: P
 
     with pytest.raises(Interrupted):
         asyncio.run(run())
-    assert copied == ["/dummy/d0/f"]
+    assert copied == ["d0/f"]
 
 
-def test_stop_cancels_batch_after_grace_period(adb: Adb, tmp_path: Path):
+def test_stop_cancels_batch_after_grace_period(adb: AdbT, tmp_path: Path):
     cancelled = []
 
     async def run():
@@ -59,7 +59,7 @@ def test_stop_cancels_batch_after_grace_period(adb: Adb, tmp_path: Path):
     assert len(cancelled) == 1
 
 
-def test_stop_not_set_completes_normally(adb: Adb, tmp_path: Path):
+def test_stop_not_set_completes_normally(adb: AdbT, tmp_path: Path):
     async def copy(sources, target):
         pass
 
@@ -84,7 +84,7 @@ def fd(
 
 
 @pytest.mark.parametrize("streams", [1, 3, 5])
-def test_copy_files_limits_concurrency(adb, monkeypatch, tmp_path, streams):
+def test_copy_files_limits_concurrency(adb: AdbT, monkeypatch, tmp_path, streams):
     active = 0
     peak = 0
     started = asyncio.Event()
@@ -105,10 +105,10 @@ def test_copy_files_limits_concurrency(adb, monkeypatch, tmp_path, streams):
     asyncio.run(copy_files(adb, tmp_path, files_to_copy(sources, {}), streams))
 
     assert peak == streams
-    assert set(copied) == {(f"/dummy/{name}", tmp_path) for name in sources}
+    assert set(copied) == {(name, tmp_path) for name in sources}
 
 
-def test_default_concurrency_and_nested_names(adb: Adb, tmp_path: Path):
+def test_default_concurrency_and_nested_names(adb: AdbT, tmp_path: Path):
     active = 0
     started = asyncio.Event()
     paths = []
@@ -130,23 +130,24 @@ def test_default_concurrency_and_nested_names(adb: Adb, tmp_path: Path):
             (fd(name=f"dir/{i}") for i in range(3)),
         )
     )
-    assert set(paths) == {(f"/dummy/dir/{i}", tmp_path / "dir") for i in range(3)}
+    assert set(paths) == {(f"dir/{i}", tmp_path / "dir") for i in range(3)}
 
 
 @pytest.mark.parametrize("streams", [0, -1])
-def test_invalid_stream_count(adb: Adb, tmp_path: Path, streams: int):
+def test_invalid_stream_count(adb: AdbT, tmp_path: Path, streams: int):
     with pytest.raises(ValueError, match="streams"):
         asyncio.run(copy_files(adb, tmp_path, [], streams))
 
 
 @pytest.mark.parametrize("name", ["", ".", "../file", "/file", "C:/file", r"..\file"])
-def test_invalid_file_name(adb: Adb, tmp_path: Path, name: str):
+def test_invalid_file_name(adb: AdbT, tmp_path: Path, name: str):
     with pytest.raises(ValueError, match="invalid relative file name"):
         asyncio.run(copy_files(adb, tmp_path, [fd(name)]))
 
 
-def test_invalid_name_prevents_any_copy(adb: Adb, tmp_path: Path):
+def test_invalid_name_prevents_any_copy(adb: AdbT, tmp_path: Path):
     async def copy(sources, target):
+        del sources, target
         pytest.fail("nothing should be copied when any name is invalid")
 
     adb.copy = copy
@@ -154,12 +155,12 @@ def test_invalid_name_prevents_any_copy(adb: Adb, tmp_path: Path):
         asyncio.run(copy_files(adb, tmp_path, [fd("ok"), fd("../bad")]))
 
 
-def test_failure_cancels_other_workers(adb: Adb, tmp_path: Path):
+def test_failure_cancels_other_workers(adb: AdbT, tmp_path: Path):
     started = asyncio.Event()
     cancelled = []
 
     async def copy(sources: Iterable[str], target):
-        if next(iter(sources), "").endswith("/bad"):
+        if next(iter(sources), "") == "bad":
             await started.wait()
             raise RuntimeError("copy failed")
         started.set()
@@ -171,19 +172,22 @@ def test_failure_cancels_other_workers(adb: Adb, tmp_path: Path):
     adb.copy = copy
     with pytest.raises(ExceptionGroup) as exc:
         asyncio.run(
-            copy_files(
-                adb,
-                tmp_path,
-                [fd(name="bad"), fd(name="other")],
-                streams=2,
-                max_files=1,
-            )
+            asyncio.wait_for(
+                copy_files(
+                    adb,
+                    tmp_path,
+                    [fd(name="bad"), fd(name="other")],
+                    streams=2,
+                    max_files=1,
+                ),
+                timeout=0.5,
+            ),
         )
     assert isinstance(exc.value.exceptions[0], RuntimeError)
     assert cancelled == [tmp_path]
 
 
-def test_dot_directory_creates_target(adb: Adb, tmp_path: Path):
+def test_dot_directory_creates_target(adb: AdbT, tmp_path: Path):
     async def copy(sources, target):
         pytest.fail("no files should be copied")
 
@@ -193,7 +197,7 @@ def test_dot_directory_creates_target(adb: Adb, tmp_path: Path):
     assert target.is_dir()
 
 
-def test_empty_input_does_not_copy(adb: Adb, tmp_path: Path):
+def test_empty_input_does_not_copy(adb: AdbT, tmp_path: Path):
     async def copy(sources, target):
         pytest.fail("no files should be copied")
 
