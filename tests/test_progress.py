@@ -82,7 +82,7 @@ def test_progress_closes_on_failure(adb: AdbT, monkeypatch, tmp_path):
         del sources, target
         raise RuntimeError("boom")
 
-    adb.copy = copy
+    monkeypatch.setattr(adb, "copy", copy)
     recorder = Recorder()
     with pytest.raises(ExceptionGroup):
         asyncio.run(copy_files(adb, tmp_path, [fd("a")], progress=recorder))
