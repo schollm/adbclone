@@ -12,7 +12,7 @@ from adbclone.progress import (
     format_bytes,
     format_duration,
 )
-from adbclone.transfer import copy_files
+from adbclone.transfer import pull_files
 
 
 def fd(name: str, size: int = 1, type: FileType = FileType.FILE) -> FileDetail:
@@ -60,14 +60,14 @@ class Recorder:
         self.events.append(("notice", message))
 
 
-def test_copy_files_reports_progress(adb: AdbT, monkeypatch, tmp_path):
-    async def copy(source, target):
+def test_pull_files_reports_progress(adb: AdbT, monkeypatch, tmp_path):
+    async def pull(source, target):
         del source, target
 
-    monkeypatch.setattr(adb, "copy", copy)
+    monkeypatch.setattr(adb, "pull", pull)
     recorder = Recorder()
     files = [fd("a", size=3), fd("b", size=4), fd("d", type=FileType.DIRECTORY)]
-    asyncio.run(copy_files(adb, tmp_path, files, streams=2, progress=recorder))
+    asyncio.run(pull_files(adb, tmp_path, files, streams=2, progress=recorder))
 
     assert recorder.events[0] == ("start", 2, 7, 2)
     assert recorder.events[-1] == ("close",)
@@ -78,14 +78,14 @@ def test_copy_files_reports_progress(adb: AdbT, monkeypatch, tmp_path):
 
 
 def test_progress_closes_on_failure(adb: AdbT, monkeypatch, tmp_path):
-    async def copy(sources, target):
+    async def pull(sources, target):
         del sources, target
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(adb, "copy", copy)
+    monkeypatch.setattr(adb, "pull", pull)
     recorder = Recorder()
     with pytest.raises(ExceptionGroup):
-        asyncio.run(copy_files(adb, tmp_path, [fd("a")], progress=recorder))
+        asyncio.run(pull_files(adb, tmp_path, [fd("a")], progress=recorder))
     assert recorder.events[-1] == ("close",)
 
 

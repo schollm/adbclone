@@ -88,7 +88,7 @@ from adbclone.core import FileDetail, FileType, files_to_copy
         ),
     ],
 )
-def test_files_top_copy(sources, dests, expected):
+def test_files_to_pull(sources, dests, expected):
     res = files_to_copy(sources, dests)
     fq_expected = [sources[name] for name in expected]
     assert list(res) == fq_expected

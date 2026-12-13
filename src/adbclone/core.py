@@ -41,7 +41,7 @@ class FileDetail:
         return self.type == FileType.DIRECTORY
 
     def is_candidate_for_copy(self, other: Self) -> bool:
-        """Determine if this file is a candidate for copying based on size and modified time.
+        """Determine if this file is a candidate for pulling based on size and modified time.
 
         :param other: The FileDetail of the destination file.
         :return: True if the file should be copied, False otherwise.

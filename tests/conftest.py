@@ -13,7 +13,7 @@ class DummyAdb(AdbT):
         self.adb = ("adb",)
         self.cwd = "/dummy"
 
-    async def copy(self, sources, target):
+    async def pull(self, sources, target):
         self.copied.append((sources, target))
 
     async def list_files(self, location: str | None = None) -> dict[str, FileDetail]:

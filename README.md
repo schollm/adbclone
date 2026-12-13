@@ -18,8 +18,8 @@ async def scan():
 Both functions run blocking operations in worker threads. Cancelling an await
 does not stop a scan or an adb subprocess that is already running.
 
-Use `await copy_files(source, target, files)` from `adbclone.transfer` to copy
-the relative names returned by `files_to_copy`. It uses up to five concurrent
+Use `await pull_files(source, target, files)` from `adbclone.transfer` to pull
+the relative names returned by `files_to_pull`. It uses up to five concurrent
 `adb pull -a` processes by default; pass `streams` to change the limit. The
 destination directories are created as needed. Transfer failures are raised
 as an `ExceptionGroup`, and other active transfers are cancelled.

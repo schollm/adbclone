@@ -19,8 +19,8 @@ class AdbT(Protocol):
     adb: tuple[str, ...]
     cwd: str
 
-    async def copy(self, sources: Iterable[str], target: Path) -> None:
-        """Copy one device file, preserving its timestamp and mode."""
+    async def pull(self, sources: Iterable[str], target: Path) -> None:
+        """pull one device file, preserving its timestamp and mode."""
 
     async def list_files(self, location: str | None = None) -> Mapping[str, FileDetail]:
         """Get a mapping of file names to their details from an adb location."""
@@ -40,8 +40,8 @@ class Adb:
         self.adb = (adb_path, *device)
         self.cwd = cwd
 
-    async def copy(self, sources: Iterable[str], target: Path) -> None:
-        """Copy one device file, preserving its timestamp and mode."""
+    async def pull(self, sources: Iterable[str], target: Path) -> None:
+        """pull one device file, preserving its timestamp and mode."""
         command = [
             *self.adb,
             "pull",

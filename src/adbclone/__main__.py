@@ -12,7 +12,7 @@ from pathlib import Path
 
 from adbclone.io import Adb
 from adbclone.progress import RichProgress
-from adbclone.transfer import Interrupted, copy
+from adbclone.transfer import Interrupted, pull
 
 GRACE_SECONDS = 15.0
 logger = getLogger("adbclone")
@@ -68,7 +68,7 @@ def main() -> None:
         print("Interrupted")
         sys.exit(130)
     except Exception as e:
-        logger.exception("Error during copy")
+        logger.exception("Error during pull")
         print(f"Error: {e}")
 
         sys.exit(1)
@@ -89,7 +89,7 @@ async def _run(adb: Adb, source: str, target: Path) -> None:
 
     previous = signal.signal(signal.SIGINT, on_sigint)
     try:
-        await copy(adb, target, RichProgress(), stop, GRACE_SECONDS)
+        await pull(adb, target, RichProgress(), stop, GRACE_SECONDS)
     finally:
         signal.signal(signal.SIGINT, previous)
 
