@@ -166,7 +166,7 @@ def _local_files_for(location: Path, names: list[str]) -> Mapping[str, FileDetai
         details[name] = FileDetail(
             name=name,
             size=stat.st_size,
-            creation_time=int(stat.st_birthtime),
+            creation_time=int(stat.st_ctime),  # ty: ignore[deprecated]
             modified_time=int(stat.st_mtime),
             type=file_type,
         )
@@ -192,7 +192,7 @@ def _local_files(location: Path) -> Mapping[str, FileDetail]:
                 yield FileDetail(
                     name=file.relative_to(location).as_posix(),
                     size=stat.st_size,
-                    creation_time=int(stat.st_birthtime),
+                    creation_time=int(stat.st_ctime),  # ty: ignore[deprecated]
                     modified_time=int(stat.st_mtime),
                     type=file_type_from_path(file),
                 ).item
