@@ -21,11 +21,9 @@ class AdbT(Protocol):
 
     async def copy(self, sources: Iterable[str], target: Path) -> None:
         """Copy one device file, preserving its timestamp and mode."""
-        ...
 
     async def list_files(self, location: str | None = None) -> Mapping[str, FileDetail]:
         """Get a mapping of file names to their details from an adb location."""
-        ...
 
 
 class Adb:
