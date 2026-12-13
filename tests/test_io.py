@@ -8,10 +8,16 @@ from pathlib import Path
 import pytest
 
 from adbclone.core import FileDetail, FileType
-from adbclone.io import Adb, _own_process_group, local_files, local_files_for
+from adbclone.io import Adb, AdbT, _own_process_group, local_files, local_files_for
 
 
-def test_adb_files(monkeypatch):
+@pytest.fixture
+def real_adb() -> Adb:
+    """Return a real Adb instance for testing."""
+    return Adb(cwd="/foo/bar", device=("-s", "test-123"))
+
+
+def test_adb_files(real_adb: AdbT, monkeypatch):
     """Test the adb_files function with a mocked subprocess.run."""
 
     # Mock the subprocess.run to return a predefined output
@@ -30,8 +36,7 @@ def test_adb_files(monkeypatch):
         return MockCompletedProcess(stdout=output)
 
     monkeypatch.setattr(subprocess, "run", mock_run)
-    adb = Adb()
-    res = asyncio.run(adb.list_files("/foo/bar"))
+    res = asyncio.run(real_adb.list_files())
 
     assert res == {
         "A.txt": FileDetail("A.txt", 0, 100, 1797085730, type=FileType.FILE),
@@ -68,7 +73,7 @@ def test_local_files(tmp_path):
     }
 
 
-def test_local_files_for_only_stats_requested_names(tmp_path):
+def test_local_files_for_only_stats_requested_names(tmp_path: Path):
     (tmp_path / "a.txt").write_text("a")
     (tmp_path / "other.txt").write_text("other")
     (tmp_path / "sub").mkdir()
@@ -81,8 +86,7 @@ def test_local_files_for_only_stats_requested_names(tmp_path):
     assert res["."].type == FileType.DIRECTORY
 
 
-def test_scans_run_concurrently(monkeypatch, tmp_path):
-    adb = Adb()
+def test_scans_run_concurrently(real_adb: AdbT, monkeypatch, tmp_path):
     adb_started = threading.Event()
     local_started = threading.Event()
     original_rglob = Path.rglob
@@ -103,26 +107,29 @@ def test_scans_run_concurrently(monkeypatch, tmp_path):
     monkeypatch.setattr(Path, "rglob", blocking_rglob)
 
     async def scan():
-        return await asyncio.gather(adb.list_files("/foo/bar"), local_files(tmp_path))
+        return await asyncio.gather(
+            real_adb.list_files("/foo/bar"), local_files(tmp_path)
+        )
 
     assert asyncio.run(scan()) == [{}, {}]
 
 
-def test_adb_failure_propagates(monkeypatch):
+def test_adb_failure_propagates(real_adb: AdbT, monkeypatch: pytest.MonkeyPatch):
     def mock_run(*args, **kwargs):
         raise subprocess.CalledProcessError(1, args[0], stderr="adb failed")
 
-    adb = Adb()
     monkeypatch.setattr(subprocess, "run", mock_run)
     with pytest.raises(subprocess.CalledProcessError, match="returned non-zero"):
-        asyncio.run(adb.list_files("/foo/bar"))
+        asyncio.run(real_adb.list_files("/foo/bar"))
 
 
 def test_local_missing_dir_is_ok(tmp_path):
     asyncio.run(local_files(tmp_path / "missing"))
 
 
-def test_device_selection_precedes_subcommand(monkeypatch, tmp_path):
+def test_device_selection_precedes_subcommand(
+    real_adb: AdbT, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
     commands = []
 
     class Process:
@@ -141,17 +148,18 @@ def test_device_selection_precedes_subcommand(monkeypatch, tmp_path):
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
     monkeypatch.setattr(subprocess, "run", mock_run)
-    adb = Adb(device=("-s", "emulator-5554"))
-    asyncio.run(adb.copy(["/a"], tmp_path))
-    asyncio.run(adb.list_files("/a"))
 
-    assert commands[0][:5] == ("adb", "-s", "emulator-5554", "pull", "-a")
-    assert commands[1][:4] == ("adb", "-s", "emulator-5554", "shell")
+    asyncio.run(real_adb.copy(["."], tmp_path))
+    asyncio.run(real_adb.list_files())
+
+    assert commands[0][:5] == (*real_adb.adb, "pull", "-a")
+    assert commands[1][:4] == (*real_adb.adb, "shell")
 
 
 @pytest.mark.parametrize("returncode", [0, 1])
-def test_copy_adb_files(monkeypatch, tmp_path, returncode):
-    adb = Adb()
+def test_copy_adb_files(
+    real_adb: AdbT, tmp_path, returncode: int, monkeypatch: pytest.MonkeyPatch
+):
     calls = []
 
     class Process:
@@ -169,17 +177,25 @@ def test_copy_adb_files(monkeypatch, tmp_path, returncode):
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
     target = tmp_path / "nested" / "dir"
-    sources = ["/sdcard/file name", "/sdcard/other"]
+    sources = ["file name", "other"]
     if returncode:
         with pytest.raises(subprocess.CalledProcessError) as exc:
-            asyncio.run(adb.copy(sources, target))
+            asyncio.run(real_adb.copy(sources, target))
         assert exc.value.stderr == b"error"
     else:
-        asyncio.run(adb.copy(sources, target))
+        asyncio.run(real_adb.copy(sources, target))
     assert target.is_dir()
     assert calls == [
         (
-            ("adb", "pull", "-a", *sources, str(target)),
+            (
+                "adb",
+                "-s",
+                "test-123",
+                "pull",
+                "-a",
+                *(f"{real_adb.cwd}/{source}" for source in sources),
+                str(target),
+            ),
             {
                 "stdout": asyncio.subprocess.PIPE,
                 "stderr": asyncio.subprocess.PIPE,
@@ -189,7 +205,9 @@ def test_copy_adb_files(monkeypatch, tmp_path, returncode):
     ]
 
 
-def test_copy_adb_files_cancellation_terminates_process(monkeypatch, tmp_path):
+def test_copy_adb_files_cancellation_terminates_process(
+    real_adb: AdbT, monkeypatch, tmp_path
+):
     class Process:
         returncode = None
         killed = False
@@ -211,10 +229,9 @@ def test_copy_adb_files_cancellation_terminates_process(monkeypatch, tmp_path):
         return process
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
-    adb = Adb()
 
     async def cancel_copy():
-        task = asyncio.create_task(adb.copy(["/source/file"], tmp_path / "dir"))
+        task = asyncio.create_task(real_adb.copy(["/source/file"], tmp_path / "dir"))
         await started.wait()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -224,23 +241,22 @@ def test_copy_adb_files_cancellation_terminates_process(monkeypatch, tmp_path):
     assert process.killed
 
 
-def test_copy_adb_files_with_real_subprocess(monkeypatch, tmp_path):
-    adb = Adb()
+def test_copy_adb_files_with_real_subprocess(real_adb: AdbT, monkeypatch, tmp_path):
     create_process = asyncio.create_subprocess_exec
 
     async def fake_adb(*args, **kwargs):
-        assert args[:4] == ("adb", "pull", "-a", "/source/file")
-        assert len(args) == 5
+        assert args[:6] == (*real_adb.adb, "pull", "-a", "/foo/bar/file")
+        assert len(args) == 7
         return await create_process(
             sys.executable,
             "-c",
             "from pathlib import Path; import sys; "
             "(Path(sys.argv[1]) / 'file').write_text('copied')",
-            args[4],
+            args[-1],
             **kwargs,
         )
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_adb)
     target = tmp_path / "nested" / "dir"
-    asyncio.run(adb.copy(["/source/file"], target))
+    asyncio.run(real_adb.copy(["file"], target))
     assert (target / "file").read_text() == "copied"

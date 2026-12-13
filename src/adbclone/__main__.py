@@ -7,6 +7,7 @@ import asyncio
 import signal
 import sys
 from argparse import ArgumentParser
+from logging import getLogger
 from pathlib import Path
 
 from adbclone.io import Adb
@@ -14,7 +15,7 @@ from adbclone.progress import RichProgress
 from adbclone.transfer import Interrupted, copy
 
 GRACE_SECONDS = 15.0
-
+logger = getLogger("adbclone")
 
 def main() -> None:
     """Main entry point for the adbclone command line tool."""
@@ -56,7 +57,7 @@ def main() -> None:
     else:
         selection = args.device or ()
 
-    adb = Adb(device=selection)
+    adb = Adb(cwd=args.source, device=selection)
     try:
         asyncio.run(_run(adb, args.source, args.target))
     except Interrupted as e:
@@ -65,8 +66,10 @@ def main() -> None:
     except asyncio.CancelledError:
         print("Interrupted")
         sys.exit(130)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Error during copy")
         print(f"Error: {e}")
+        
         sys.exit(1)
 
 
@@ -85,7 +88,7 @@ async def _run(adb: Adb, source: str, target: Path) -> None:
 
     previous = signal.signal(signal.SIGINT, on_sigint)
     try:
-        await copy(adb, source, target, RichProgress(), stop, GRACE_SECONDS)
+        await copy(adb, target, RichProgress(), stop, GRACE_SECONDS)
     finally:
         signal.signal(signal.SIGINT, previous)
 

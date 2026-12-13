@@ -10,32 +10,26 @@ from adbclone.progress import NullProgress, Progress
 
 async def copy(
     adb: AdbT,
-    source: str,
     target: Path,
     progress: Progress | None = None,
     stop: asyncio.Event | None = None,
     grace: float = 15.0,
 ):
     """Copy all files from a source to a target, preserving timestamps and modes."""
-    if not source:
-        raise ValueError("source must not be empty")
     if not target:
         raise ValueError("target must not be empty")
 
-    source_files = await adb.list_files(source)
+    source_files = await adb.list_files()
     destination_files = await local_files_for(target, source_files)
     files = list(files_to_copy(source_files, destination_files))
     print(
-        f"Will copy {len(files)} files out of {len(source_files)} from {source} to {target}"
+        f"Will copy {len(files)} files out of {len(source_files)} from {adb.cwd} to {target}"
     )
-    await copy_files(
-        adb, source, target, files, progress=progress, stop=stop, grace=grace
-    )
+    await copy_files(adb, target, files, progress=progress, stop=stop, grace=grace)
 
 
 async def copy_files(
     adb: AdbT,
-    source: str,
     target: Path,
     files: Iterable[FileDetail],
     streams: int = 3,
@@ -56,10 +50,8 @@ async def copy_files(
     finished: list[Batch] = []
     if streams < 1:
         raise ValueError("streams must be at least 1")
-    if not source:
-        raise ValueError("source must not be empty")
     resolved_target = target.resolve()
-    prefix = source.rstrip("/")
+    prefix = adb.cwd
 
     # Validate every name before touching the filesystem or the device.
     directories: list[Path] = []
@@ -76,7 +68,7 @@ async def copy_files(
             directories.append(destination)
         else:
             groups.setdefault(destination.parent, []).append(
-                (f"{prefix}/{file_detail.name}", file_detail.size)
+                (file_detail.name, file_detail.size)
             )
 
     for directory in directories:

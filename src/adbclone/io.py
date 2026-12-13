@@ -16,17 +16,23 @@ def _own_process_group() -> dict[str, Any]:
 
 
 class AdbT(Protocol):
+    adb: tuple[str, ...]
+    cwd: str
+
     async def copy(self, sources: Iterable[str], target: Path) -> None:
         """Copy one device file, preserving its timestamp and mode."""
         ...
 
-    async def list_files(self, location: str) -> Mapping[str, FileDetail]:
+    async def list_files(self, location: str | None = None) -> Mapping[str, FileDetail]:
         """Get a mapping of file names to their details from an adb location."""
         ...
 
 
 class Adb:
-    def __init__(self, adb_path: str = "adb", device: Sequence[str] = ()):
+    adb: tuple[str, ...]
+    cwd: str
+
+    def __init__(self, *, cwd: str, adb_path: str = "adb", device: Sequence[str] = ()):
         """Create an adb wrapper.
 
         :param adb_path: The adb executable.
@@ -34,10 +40,17 @@ class Adb:
             e.g. ``("-s", "SERIAL")``, ``("-t", "ID")``, ``("-d",)`` or ``("-e",)``.
         """
         self.adb = (adb_path, *device)
+        self.cwd = cwd
 
     async def copy(self, sources: Iterable[str], target: Path) -> None:
         """Copy one device file, preserving its timestamp and mode."""
-        command = [*self.adb, "pull", "-a", *sources, str(target)]
+        command = [
+            *self.adb,
+            "pull",
+            "-a",
+            *(f"{self.cwd}/{source}" for source in sources),
+            str(target),
+        ]
         target.mkdir(parents=True, exist_ok=True)
         process = await asyncio.create_subprocess_exec(
             *command,
@@ -63,12 +76,14 @@ class Adb:
                 return_code, command, output=stdout, stderr=stderr
             )
 
-    async def list_files(self, location: str) -> Mapping[str, FileDetail]:
+    async def list_files(self, location: str | None = None) -> Mapping[str, FileDetail]:
         """Get a mapping of file names to their details from an adb location.
 
         :param location: The adb location to inspect.
         :return: A mapping of file names to their details.
         """
+        if location is None:
+            location = self.cwd
 
         result = await asyncio.to_thread(
             subprocess.run,

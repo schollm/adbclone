@@ -5,7 +5,7 @@ import pytest
 from rich.console import Console
 
 from adbclone.core import FileDetail, FileType
-from adbclone.io import Adb
+from adbclone.io import Adb, AdbT
 from adbclone.progress import (
     RichProgress,
     describe_batch,
@@ -60,14 +60,14 @@ class Recorder:
         self.events.append(("notice", message))
 
 
-def test_copy_files_reports_progress(adb, monkeypatch, tmp_path):
+def test_copy_files_reports_progress(adb: AdbT, monkeypatch, tmp_path):
     async def copy(source, target):
         del source, target
 
-    adb.copy = copy
+    monkeypatch.setattr(adb, "copy", copy)
     recorder = Recorder()
     files = [fd("a", size=3), fd("b", size=4), fd("d", type=FileType.DIRECTORY)]
-    asyncio.run(copy_files(adb, "/s", tmp_path, files, streams=2, progress=recorder))
+    asyncio.run(copy_files(adb, tmp_path, files, streams=2, progress=recorder))
 
     assert recorder.events[0] == ("start", 2, 7, 2)
     assert recorder.events[-1] == ("close",)
@@ -85,7 +85,7 @@ def test_progress_closes_on_failure(adb: Adb, monkeypatch, tmp_path):
     adb.copy = copy
     recorder = Recorder()
     with pytest.raises(ExceptionGroup):
-        asyncio.run(copy_files(adb, "/s", tmp_path, [fd("a")], progress=recorder))
+        asyncio.run(copy_files(adb, tmp_path, [fd("a")], progress=recorder))
     assert recorder.events[-1] == ("close",)
 
 
@@ -178,6 +178,22 @@ def test_rich_progress_remaining_follows_recent_speed():
         progress.batch_finished(0, ["/a"], mb)
     # 10 MB left at 10 MB/s recent speed -> 1 s (a whole-run average would say 5 s).
     assert "remaining 0:01" in out.getvalue().splitlines()[-1]
+
+
+def test_rich_progress_prints_summary_on_close():
+    out = io.StringIO()
+    now = [0.0]
+    progress = RichProgress(
+        Console(file=out, force_terminal=False, width=500), clock=lambda: now[0]
+    )
+    progress.start(2, 8 * 1024**2, 1)
+    now[0] = 4.0
+    progress.batch_finished(0, ["/a", "/b"], 8 * 1024**2)
+    progress.close()
+    progress.close()
+    lines = out.getvalue().splitlines()
+    assert lines[-1] == "Done: 2 files, 8.0 MB copied in 0:04 · average 2.0 MB/s"
+    assert sum(line.startswith("Done:") for line in lines) == 1
 
 
 def test_rich_progress_terminal_shows_stream_lines_and_total():

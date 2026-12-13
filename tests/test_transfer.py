@@ -23,7 +23,6 @@ def test_stop_lets_running_batch_finish_and_skips_the_rest(adb: Adb, tmp_path: P
         adb.copy = copy
         await copy_files(
             adb,
-            "/s",
             tmp_path,
             [fd(f"d{i}/f") for i in range(4)],
             streams=1,
@@ -33,7 +32,7 @@ def test_stop_lets_running_batch_finish_and_skips_the_rest(adb: Adb, tmp_path: P
 
     with pytest.raises(Interrupted):
         asyncio.run(run())
-    assert copied == ["/s/d0/f"]
+    assert copied == ["/dummy/d0/f"]
 
 
 def test_stop_cancels_batch_after_grace_period(adb: Adb, tmp_path: Path):
@@ -52,7 +51,7 @@ def test_stop_cancels_batch_after_grace_period(adb: Adb, tmp_path: Path):
 
         adb.copy = copy
         await copy_files(
-            adb, "/s", tmp_path, [fd("a"), fd("d/b")], streams=1, stop=stop, grace=0.1
+            adb, tmp_path, [fd("a"), fd("d/b")], streams=1, stop=stop, grace=0.1
         )
 
     with pytest.raises(Interrupted, match="did not finish"):
@@ -65,7 +64,7 @@ def test_stop_not_set_completes_normally(adb: Adb, tmp_path: Path):
         pass
 
     adb.copy = copy
-    asyncio.run(copy_files(adb, "/s", tmp_path, [fd("a")], stop=asyncio.Event()))
+    asyncio.run(copy_files(adb, tmp_path, [fd("a")], stop=asyncio.Event()))
 
 
 def fd(
@@ -103,14 +102,10 @@ def test_copy_files_limits_concurrency(adb, monkeypatch, tmp_path, streams):
         active -= 1
 
     adb.copy = copy
-    asyncio.run(
-        copy_files(
-            adb, "/sdcard/source/", tmp_path, files_to_copy(sources, {}), streams
-        )
-    )
+    asyncio.run(copy_files(adb, tmp_path, files_to_copy(sources, {}), streams))
 
     assert peak == streams
-    assert set(copied) == {(f"/sdcard/source/{name}", tmp_path) for name in sources}
+    assert set(copied) == {(f"/dummy/{name}", tmp_path) for name in sources}
 
 
 def test_default_concurrency_and_nested_names(adb: Adb, tmp_path: Path):
@@ -131,24 +126,23 @@ def test_default_concurrency_and_nested_names(adb: Adb, tmp_path: Path):
     asyncio.run(
         copy_files(
             adb,
-            "/",
             tmp_path,
             (fd(name=f"dir/{i}") for i in range(3)),
         )
     )
-    assert set(paths) == {(f"/dir/{i}", tmp_path / "dir") for i in range(3)}
+    assert set(paths) == {(f"/dummy/dir/{i}", tmp_path / "dir") for i in range(3)}
 
 
 @pytest.mark.parametrize("streams", [0, -1])
 def test_invalid_stream_count(adb: Adb, tmp_path: Path, streams: int):
     with pytest.raises(ValueError, match="streams"):
-        asyncio.run(copy_files(adb, "/source", tmp_path, [], streams))
+        asyncio.run(copy_files(adb, tmp_path, [], streams))
 
 
 @pytest.mark.parametrize("name", ["", ".", "../file", "/file", "C:/file", r"..\file"])
 def test_invalid_file_name(adb: Adb, tmp_path: Path, name: str):
     with pytest.raises(ValueError, match="invalid relative file name"):
-        asyncio.run(copy_files(adb, "/source", tmp_path, [fd(name)]))
+        asyncio.run(copy_files(adb, tmp_path, [fd(name)]))
 
 
 def test_invalid_name_prevents_any_copy(adb: Adb, tmp_path: Path):
@@ -157,7 +151,7 @@ def test_invalid_name_prevents_any_copy(adb: Adb, tmp_path: Path):
 
     adb.copy = copy
     with pytest.raises(ValueError):
-        asyncio.run(copy_files(adb, "/source", tmp_path, [fd("ok"), fd("../bad")]))
+        asyncio.run(copy_files(adb, tmp_path, [fd("ok"), fd("../bad")]))
 
 
 def test_failure_cancels_other_workers(adb: Adb, tmp_path: Path):
@@ -179,7 +173,6 @@ def test_failure_cancels_other_workers(adb: Adb, tmp_path: Path):
         asyncio.run(
             copy_files(
                 adb,
-                "/source",
                 tmp_path,
                 [fd(name="bad"), fd(name="other")],
                 streams=2,
@@ -196,7 +189,7 @@ def test_dot_directory_creates_target(adb: Adb, tmp_path: Path):
 
     adb.copy = copy
     target = tmp_path / "new"
-    asyncio.run(copy_files(adb, "/source", target, [fd(".", type=FileType.DIRECTORY)]))
+    asyncio.run(copy_files(adb, target, [fd(".", type=FileType.DIRECTORY)]))
     assert target.is_dir()
 
 
@@ -205,4 +198,4 @@ def test_empty_input_does_not_copy(adb: Adb, tmp_path: Path):
         pytest.fail("no files should be copied")
 
     adb.copy = copy
-    asyncio.run(copy_files(adb, "/source", tmp_path, iter(())))
+    asyncio.run(copy_files(adb, tmp_path, iter(())))

@@ -1,18 +1,24 @@
 import pytest
 
 from adbclone.core import FileDetail, FileType
+from adbclone.io import AdbT
 
 
-class DummyAdb:
+class DummyAdb(AdbT):
+    adb: tuple[str, ...]
+    cwd: str
+
     def __init__(self):
         self.copied = []
+        self.adb = ("adb",)
+        self.cwd = "/dummy"
 
     async def copy(self, sources, target):
         self.copied.append((sources, target))
 
-    @staticmethod
-    async def list_files(location: str) -> dict[str, FileDetail]:
+    async def list_files(self, location: str | None = None) -> dict[str, FileDetail]:
         """Get a mapping of file names to their details from an adb location."""
+        location = location or self.cwd
         return {
             f"{location}/file.txt": FileDetail(
                 name=f"{location}/file.txt",

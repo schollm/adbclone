@@ -90,6 +90,7 @@ class RichProgress:
         self._console = console or Console()
         self._clock = clock
         self._started_at = 0.0
+        self._started = False
         # (time, size) per finished batch; the first entry is the start baseline.
         self._finishes: deque[tuple[float, int]] = deque(maxlen=SPEED_WINDOW + 1)
         self._live: Live | None = None
@@ -109,6 +110,7 @@ class RichProgress:
 
     def start(self, total_files: int, total_bytes: int, streams: int) -> None:
         self._started_at = self._clock()
+        self._started = True
         self._finishes.clear()
         self._finishes.append((self._started_at, 0))
         self._total_files = total_files
@@ -139,6 +141,17 @@ class RichProgress:
             self._live.update(self._render(), refresh=True)
             self._live.stop()
             self._live = None
+        if self._started:
+            self._started = False
+            self._console.print(self._summary())
+
+    def _summary(self) -> str:
+        elapsed = self._elapsed()
+        average = self._done_bytes / elapsed / 1024**2 if elapsed > 0 else 0.0
+        return (
+            f"Done: {self._done_files} files, {format_bytes(self._done_bytes)} copied"
+            f" in {format_duration(elapsed)} · average {average:.1f} MB/s"
+        )
 
     def _refresh(self) -> None:
         if self._live is not None:
