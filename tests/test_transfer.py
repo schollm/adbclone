@@ -1,4 +1,5 @@
 import asyncio
+import os
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -150,8 +151,15 @@ def test_invalid_stream_count(adb: AdbT, tmp_path: Path, streams: int):
         asyncio.run(copy_files(adb, tmp_path, [], streams))
 
 
-@pytest.mark.parametrize("name", ["", ".", "../file", "/file", "C:/file", r"..\file"])
+@pytest.mark.parametrize("name", ["", ".", "../file", "/file"])
 def test_invalid_file_name(adb: AdbT, tmp_path: Path, name: str):
+    with pytest.raises(ValueError, match="invalid relative file name"):
+        asyncio.run(copy_files(adb, tmp_path, [fd(name)]))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows-specific test")
+@pytest.mark.parametrize("name", ["C:/file", r"..\file"])
+def test_invalid_file_name_windows_only(adb: AdbT, tmp_path: Path, name: str):
     with pytest.raises(ValueError, match="invalid relative file name"):
         asyncio.run(copy_files(adb, tmp_path, [fd(name)]))
 
